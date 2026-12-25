@@ -38,32 +38,43 @@ export default function WarehouseCanvas({ world, state, selectedId, onSelect }: 
   const viewRef = useRef<View>({ s: 12, ox: 0, oy: 0 })
   const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const selRef = useRef<number | null>(null)
+  const rafRef = useRef(0)
+  const sizeRef = useRef({ w: 0, h: 0 })
   stateRef.current = state
   selRef.current = selectedId
 
   useEffect(() => { cellsRef.current = decodeCells(world) }, [world])
 
-  // fit view on world load / resize
+  // Fit the world to the canvas whenever the container size changes.
+  // A ResizeObserver covers flex/grid relayouts that window 'resize' misses.
   useEffect(() => {
+    const c = ref.current
+    if (!c) return
     const fit = () => {
-      const c = ref.current
-      if (!c) return
-      const s = Math.min(c.clientWidth / world.w, c.clientHeight / world.h) * 0.96
+      const cw = c.clientWidth, ch = c.clientHeight
+      if (cw < 2 || ch < 2) return
+      sizeRef.current = { w: cw, h: ch }
+      const s = Math.min(cw / world.w, ch / world.h) * 0.96
       viewRef.current = {
-        s,
-        ox: (c.clientWidth - s * world.w) / 2,
-        oy: (c.clientHeight - s * world.h) / 2,
+        s: Math.max(s, 0.5),
+        ox: (cw - s * world.w) / 2,
+        oy: (ch - s * world.h) / 2,
       }
     }
     fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(c)
     window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
+    return () => { ro.disconnect(); window.removeEventListener('resize', fit) }
   }, [world])
 
   useEffect(() => {
     const canvas = ref.current!
     const ctx = canvas.getContext('2d')!
-    let raf = 0
+    const roundRect = (x: number, y: number, w: number, h: number, r: number) => {
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, r)
+      else ctx.rect(x, y, w, h)
+    }
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
@@ -121,13 +132,20 @@ export default function WarehouseCanvas({ world, state, selectedId, onSelect }: 
       const st = stateRef.current
       const dpr = Math.min(2, window.devicePixelRatio || 1)
       const cw = canvas.clientWidth, ch = canvas.clientHeight
-      if (canvas.width !== cw * dpr) { canvas.width = cw * dpr; canvas.height = ch * dpr }
+      // Integer backing store; compare rounded ints so we don't reset
+      // (and clear) the canvas every frame on fractional dpr sizes.
+      const bw = Math.max(1, Math.round(cw * dpr))
+      const bh = Math.max(1, Math.round(ch * dpr))
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw
+        canvas.height = bh
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.fillStyle = '#070b10'
       ctx.fillRect(0, 0, cw, ch)
       const cells = cellsRef.current
       const v = viewRef.current
-      if (!cells) { raf = requestAnimationFrame(draw); return }
+      if (!cells) { rafRef.current = requestAnimationFrame(draw); return }
       const { s, ox, oy } = v
       const px = (x: number) => ox + x * s
       const py = (y: number) => oy + y * s
@@ -182,7 +200,7 @@ export default function WarehouseCanvas({ world, state, selectedId, onSelect }: 
         }
       }
 
-      if (!st) { raf = requestAnimationFrame(draw); return }
+      if (!st) { rafRef.current = requestAnimationFrame(draw); return }
 
       // ---- order markers ----
       for (const o of st.orders) {
@@ -244,9 +262,9 @@ export default function WarehouseCanvas({ world, state, selectedId, onSelect }: 
         ctx.translate(X, Y)
         ctx.rotate((r.angle * Math.PI) / 180)
         ctx.fillStyle = '#0a0e13'
-        ctx.beginPath(); ctx.roundRect(-bw / 2 - s * 0.04, -bh / 2 - s * 0.04, bw + s * 0.08, bh + s * 0.08, s * 0.12); ctx.fill()
+        ctx.beginPath(); roundRect(-bw / 2 - s * 0.04, -bh / 2 - s * 0.04, bw + s * 0.08, bh + s * 0.08, s * 0.12); ctx.fill()
         ctx.fillStyle = col
-        ctx.beginPath(); ctx.roundRect(-bw / 2, -bh / 2, bw, bh, s * 0.1); ctx.fill()
+        ctx.beginPath(); roundRect(-bw / 2, -bh / 2, bw, bh, s * 0.1); ctx.fill()
         // directional chevron
         ctx.fillStyle = '#0a0e13'
         ctx.beginPath()
@@ -283,11 +301,12 @@ export default function WarehouseCanvas({ world, state, selectedId, onSelect }: 
         ctx.lineWidth = 1
         ctx.stroke()
       }
-      raf = requestAnimationFrame(draw)
+      rafRef.current = requestAnimationFrame(draw)
     }
-    raf = requestAnimationFrame(draw)
+    if (!rafRef.current) rafRef.current = requestAnimationFrame(draw)
     return () => {
-      cancelAnimationFrame(raf)
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
       canvas.removeEventListener('wheel', onWheel)
       canvas.removeEventListener('pointerdown', onDown)
       canvas.removeEventListener('pointermove', onMove)
