@@ -4,7 +4,9 @@ import sqlite3
 import time
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "warehouseflow.db"
+import os
+DB_PATH = Path(os.environ.get("WAREHOUSEFLOW_DB",
+             Path(__file__).resolve().parent.parent / "warehouseflow.db"))
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS benchmarks (

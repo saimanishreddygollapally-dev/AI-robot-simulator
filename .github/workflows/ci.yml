@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install backend deps
+        run: pip install -r backend/requirements.txt
+      - name: Run pytest
+        run: python -m pytest backend/tests -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -f backend/Dockerfile -t warehouseflow .
+      - name: Smoke-test container
+        run: |
+          docker run -d --name wf -p 8000:8000 -e PORT=8000 warehouseflow
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8000/api/state && break || sleep 2
+          done
+          curl -fsS http://localhost:8000/api/state | grep -q '"tick"'
+          docker logs wf | tail -20
+          docker rm -f wf

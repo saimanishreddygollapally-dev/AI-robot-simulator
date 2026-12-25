@@ -80,7 +80,9 @@ async def _broadcaster():
     last = 0.0
     while True:
         eng = get_engine()
-        if eng.running:
+        # Only advance the sim while at least one WS client is watching —
+        # avoids burning CPU on hosted free-tier instances when idle.
+        if eng.running and clients:
             steps = max(1, int(round(CFG["speed"])))
             for _ in range(steps):
                 try:

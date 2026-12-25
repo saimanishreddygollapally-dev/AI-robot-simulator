@@ -1,0 +1,16 @@
+# Render Blueprint — one-click deploy of WarehouseFlow.
+# Dashboard → New → Blueprint → pick this repo. Free instance:
+# spins down after 15 min idle, ~1 min cold start, no persistent disk.
+services:
+  - type: web
+    name: warehouseflow
+    runtime: docker
+    plan: free
+    dockerfilePath: backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/state
+    envVars:
+      - key: PORT
+        value: "10000"
+      - key: WAREHOUSEFLOW_DB
+        value: /tmp/warehouseflow.db

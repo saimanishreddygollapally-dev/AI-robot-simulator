@@ -1,5 +1,7 @@
 # WarehouseFlow — Autonomous Multi-Robot Warehouse Simulator
 
+**Live demo:** _deployed URL added after Render deploy — see "Deployment" below._
+
 A full-stack simulation of a 2D warehouse populated by autonomous robots that
 pick up and deliver orders, charge their batteries, avoid collisions, and
 recover from deadlocks — with a live dark-industrial dashboard and a genuine
@@ -111,6 +113,45 @@ pytest backend/tests -q      # 8 tests: world gen, A*, obstacle avoidance,
 Nearest scheduling trades slightly more travel distance for meaningfully higher
 throughput and lower latency under load; at low load both policies coincide.
 Reproduce via the Benchmarks tab or `POST /api/benchmark`.
+
+## Deployment (Render free tier)
+
+One-click via the included `render.yaml` blueprint:
+
+1. Push this repo to GitHub.
+2. Render Dashboard → **New → Blueprint** → connect the repo → **Apply**.
+   Render builds `backend/Dockerfile` (multi-stage: Vite build → FastAPI
+   serving the SPA + API + WebSocket on `$PORT`).
+3. Auto-deploy is on by default: every push to `main` rebuilds and redeploys.
+
+### Free-tier limitations (verified against Render docs)
+
+- **Cold starts:** the service spins down after **15 min without inbound
+  traffic** and takes ~1 min to wake (interstitial page while spinning up).
+- **Hours:** 750 free instance-hours/month per workspace; one always-on service
+  uses ~720–744 h, so keep it to a single service.
+- **Ephemeral filesystem:** no persistent disk on free tier — the SQLite
+  benchmark history (`warehouseflow.db`) resets on every deploy/restart.
+  `WAREHOUSEFLOW_DB` env var can point elsewhere, but there is nowhere durable
+  to put it on free tier.
+- **Resources:** 512 MB RAM; the sim only advances while a WebSocket client is
+  connected, so an open-but-idle dashboard costs little CPU.
+- WebSockets are supported; Render terminates TLS and routes `wss://` to the
+  container automatically.
+
+### Environment variables
+
+| Var | Default | Purpose |
+|---|---|---|
+| `PORT` | `8000` | Injected by Render (10000); uvicorn binds it |
+| `WAREHOUSEFLOW_DB` | `backend/warehouseflow.db` | SQLite path (use `/tmp` on Render) |
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push/PR: Pytest suite → frontend
+`npm ci && npm run build` → Docker image build + container smoke test
+(`/api/state` must respond). Render deploys independently of CI status, so a
+red build still deploys — check the Actions tab before merging.
 
 ## API
 
