@@ -91,13 +91,43 @@ cd ../backend && uvicorn app.main:app --port 8000   # http://localhost:8000
 docker compose up --build    # http://localhost:8000
 ```
 
+## Sample datasets & headless runs
+
+Two deterministic order datasets ship in `datasets/` (regenerate with
+`python backend/scripts/generate_datasets.py`):
+
+| Dataset | Orders | Robots | Rate | Result (verified) |
+|---|---|---|---|---|
+| `normal_workload.json` | 28 | 8 | 0.1/s | 23 delivered, queue drains to 0 |
+| `high_congestion_workload.json` | 261 | 6 | 0.9/s | demand ≫ capacity, queue grows |
+
+Run either dataset headlessly — identical on Windows, Linux and Docker:
+
+```bash
+# from repo root (Windows or *nix), after pip install -r backend/requirements.txt
+python backend/scripts/run_dataset.py datasets/normal_workload.json
+python backend/scripts/run_dataset.py datasets/high_congestion_workload.json --scheduler nearest
+```
+
+Overrides: `--scheduler fcfs|nearest`, `--robot-count N`, `--duration SECONDS`.
+Output is the engine's metrics JSON — the same numbers the benchmark API uses.
+
+Inside Docker:
+
+```bash
+docker compose run --rm warehouseflow \
+  python scripts/run_dataset.py /srv/datasets/normal_workload.json
+```
+
+Dataset format: `{seed, robot_count, scheduler, duration_s, orders:
+[[arrival_tick, pickup_index, delivery_index], ...]}` — indices reference the
+pickup/delivery zones from `/api/world`; tick = 10 per simulated second.
+
 ## Tests
 
 ```bash
-pytest backend/tests -q      # 8 tests: world gen, A*, obstacle avoidance,
-                             # order completion, determinism, both schedulers,
-                             # battery bounds, identical-workload streams
-```
+pytest backend/tests -q      # 11 tests: engine, A*, determinism, schedulers,
+                             # battery, dataset validity + execution
 
 ## Verified results (this repo, seed=1, 12 robots, 0.3 orders/s, 120 s)
 

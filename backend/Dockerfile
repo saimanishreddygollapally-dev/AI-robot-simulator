@@ -11,6 +11,7 @@ WORKDIR /srv
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 COPY backend/ /srv/backend/
+COPY datasets/ /srv/datasets/
 COPY --from=frontend /fe/dist /srv/backend/static/
 WORKDIR /srv/backend
 EXPOSE 8000
