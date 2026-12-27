@@ -1,6 +1,8 @@
 # WarehouseFlow — Autonomous Multi-Robot Warehouse Simulator
 
-**Live demo:** https://warehouseflow-ezdc.onrender.com/
+**GitHub:** https://github.com/saimanishreddygollapally-dev/AI-robot-simulator
+
+**Live Demo:** https://warehouseflow-ezdc.onrender.com/
 
 A full-stack simulation of a 2D warehouse populated by autonomous robots that
 pick up and deliver orders, charge their batteries, avoid collisions, and
