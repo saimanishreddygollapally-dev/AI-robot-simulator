@@ -1,6 +1,6 @@
 # WarehouseFlow — Autonomous Multi-Robot Warehouse Simulator
 
-**Live demo:** _deployed URL added after Render deploy — see "Deployment" below._
+**Live demo:** https://warehouseflow-ezdc.onrender.com/
 
 A full-stack simulation of a 2D warehouse populated by autonomous robots that
 pick up and deliver orders, charge their batteries, avoid collisions, and
@@ -32,9 +32,10 @@ frontend/src/   React dashboard (canvas renderer, panels, benchmark UI)
 - Discrete time: **10 ticks/sim-second** (`TPS`), speed multiplier 0.5–8×.
 - **World:** 60×40 grid. Shelf blocks leave 2-cell aisles; pickup zones on the
   top row, delivery zones on the bottom row, chargers on the left aisle.
-- **Pathfinding:** 4-directional A* with Manhattan heuristic; O(b) per query on
-  this grid (~milliseconds). Deadlock recovery re-runs A* with a cost penalty
-  around congested cells.
+- **Pathfinding:** 4-directional A* with Manhattan heuristic and a binary
+  heap — worst-case `O(V log V)` over the 2,400-cell grid (effectively
+  single-digit milliseconds per query). Deadlock recovery re-runs A* with a
+  cost penalty around congested cells.
 - **Movement & collision avoidance:** every tick each robot that can advance
   requests its next cell. Requests are granted in deterministic priority order
   (recovery > task > low-battery > idle, tie-broken by robot id). Occupancy and
@@ -67,23 +68,45 @@ simulated client-side; all numbers come from the engine.
 
 ## Setup (local dev)
 
-```bash
+**Tested prerequisites:** Python 3.13+ and Node.js 24+ (any Python ≥3.11 /
+Node ≥20 should work). Two terminals are needed — one per process.
+
+**Terminal 1 — backend** (from the repo root):
+
+```powershell
 python -m venv .venv
-.venv/Scripts/activate          # Windows; source .venv/bin/activate on *nix
+.\.venv\Scripts\Activate.ps1          # Windows PowerShell
+# source .venv/bin/activate           # Linux/macOS
 pip install -r backend/requirements.txt
-
-cd frontend && npm install && npm run dev   # http://localhost:5173 (proxies /api, /ws)
-
-cd backend && uvicorn app.main:app --reload --port 8000
+cd backend
+python -m uvicorn app.main:app --reload --port 8000
 ```
 
-Or serve the built SPA directly from FastAPI:
+**Terminal 2 — frontend dev server** (from the repo root):
 
-```bash
-cd frontend && npm run build
-cp -r dist/* ../backend/static/   # backend/static is git-ignored
-cd ../backend && uvicorn app.main:app --port 8000   # http://localhost:8000
+```powershell
+cd frontend
+npm install
+npm run dev                            # http://localhost:5173
 ```
+
+Vite proxies `/api` and `/ws` to `localhost:8000`, so the dashboard works
+across origins during development.
+
+### Single-process mode (no dev server)
+
+Build the SPA once and let FastAPI serve everything on port 8000:
+
+```powershell
+cd frontend
+npm install
+npm run build
+Copy-Item -Recurse dist\* ..\backend\static\   # Windows PowerShell
+cd ..\backend
+python -m uvicorn app.main:app --port 8000      # http://localhost:8000
+```
+
+(`backend/static/` is git-ignored; the Docker image builds it automatically.)
 
 ## Docker
 
@@ -101,22 +124,37 @@ Two deterministic order datasets ship in `datasets/` (regenerate with
 | `normal_workload.json` | 28 | 8 | 0.1/s | 23 delivered, queue drains to 0 |
 | `high_congestion_workload.json` | 261 | 6 | 0.9/s | demand ≫ capacity, queue grows |
 
-Run either dataset headlessly — identical on Windows, Linux and Docker:
+Each dataset runs with a single command from the repo root (after
+`pip install -r backend/requirements.txt`; identical on Windows PowerShell,
+Linux and inside Docker):
 
-```bash
-# from repo root (Windows or *nix), after pip install -r backend/requirements.txt
+```powershell
 python backend/scripts/run_dataset.py datasets/normal_workload.json
+```
+
+```powershell
 python backend/scripts/run_dataset.py datasets/high_congestion_workload.json --scheduler nearest
 ```
 
-Overrides: `--scheduler fcfs|nearest`, `--robot-count N`, `--duration SECONDS`.
-Output is the engine's metrics JSON — the same numbers the benchmark API uses.
+Verified output (FCFS, defaults from each dataset file):
+
+- `normal_workload` — 23 delivered / 28 orders, queue drains to 0,
+  avg delivery 45.2 s, 0 actual collisions.
+- `high_congestion_workload` — demand ≫ capacity, queue grows to 231,
+  0 actual collisions (nearest scheduler: 24 delivered).
+
+Optional overrides: `--scheduler fcfs|nearest`, `--robot-count N`,
+`--duration SECONDS`. Output is the engine's metrics JSON — the same numbers
+the benchmark API reports.
 
 Inside Docker:
 
 ```bash
-docker compose run --rm warehouseflow \
+docker compose run --rm warehouseflow `
   python scripts/run_dataset.py /srv/datasets/normal_workload.json
+# or the congestion set:
+docker compose run --rm warehouseflow `
+  python scripts/run_dataset.py /srv/datasets/high_congestion_workload.json
 ```
 
 Dataset format: `{seed, robot_count, scheduler, duration_s, orders:
@@ -126,8 +164,12 @@ pickup/delivery zones from `/api/world`; tick = 10 per simulated second.
 ## Tests
 
 ```bash
-pytest backend/tests -q      # 11 tests: engine, A*, determinism, schedulers,
-                             # battery, dataset validity + execution
+pytest backend/tests -q
+```
+
+11 tests covering world generation, A* (incl. obstacle blocking), order
+completion, run-to-run determinism, both schedulers, battery bounds,
+identical-workload streams, and dataset validity + execution.
 
 ## Verified results (this repo, seed=1, 12 robots, 0.3 orders/s, 120 s)
 
